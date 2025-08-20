@@ -2,31 +2,37 @@
 
 namespace App\Jobs;
 
-use App\Models\Thumbnail;
+use App\Models\Image;
+use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
 
 class ProcessThumbnail implements ShouldQueue
 {
-    use Queueable;
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public $thumbnail;
-
-    public function __construct(Thumbnail $thumbnail, int $priority)
+    public function __construct(public Image $image)
     {
-        $this->thumbnail = $thumbnail;
-        $this->queue = match ($priority) {
-            3 => 'enterprise',
-            2 => 'pro',
-            default => 'free',
-        };
+        //
     }
 
-    public function handle()
+    public function handle(): void
     {
-        sleep(rand(1, 5)); // simulate processing delay
-        $this->thumbnail->status = rand(0, 1) ? 'Processed' : 'Failed';
-        $this->thumbnail->processed_at = now();
-        $this->thumbnail->save();
+        // 1. Simulate processing delay (2 to 10 seconds)
+        sleep(rand(2, 10));
+
+        // 2. Simulate success/failure (90% chance of success)
+        $isSuccess = rand(1, 100) <= 90;
+
+        // 3. Update the image record in the database
+        $this->image->update([
+            'status' => $isSuccess ? 'processed' : 'failed',
+            'processed_at' => now(),
+        ]);
+
+        // In a real app, you would broadcast an event here for real-time updates
+        // event(new ThumbnailStatusUpdated($this->image));
     }
 }

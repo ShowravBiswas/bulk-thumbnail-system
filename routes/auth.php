@@ -57,9 +57,4 @@ Route::middleware('auth')->group(function () {
 
     Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])
         ->name('logout');
-
-    Route::get('/user', fn () => auth()->user());
-    Route::get('/messages/{userId}', [ChatController::class, 'fetchMessages']);
-    Route::post('/messages', [ChatController::class, 'sendMessage']);
-    Route::post('/typing', [ChatController::class, 'userType']);
 });

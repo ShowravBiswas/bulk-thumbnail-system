@@ -1,132 +1,84 @@
 <script setup>
-import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
-import { Head } from "@inertiajs/vue3";
-import { ref, onMounted, nextTick, onUnmounted } from "vue";
-import axios from "axios";
-import { formatTime } from "@/helpers/formatTime.js";
-import { debounce } from "lodash";
+import { router, usePage } from '@inertiajs/vue3'
+import { ref, computed } from 'vue'
 
 const props = defineProps({
-    users: Array,
-});
+  images: Object,
+  filters: Object
+})
 
-const selectedUser = ref(null);
-const currentUser = ref(null);
-const newMessage = ref("");
-const messages = ref([]);
-const messageContainer = ref(null);
+const page = usePage()
+const errors = computed(() => page.props.errors)
 
-const typingTimeout = ref(null);
-const isTyping = ref(false);
-const typingUser = ref(null);
+const urls = ref('')
 
-const scrollToBottom = () => {
-    nextTick(() => {
-        if (messageContainer.value) {
-            messageContainer.value.scrollTop =
-                messageContainer.value.scrollHeight;
-        }
-    });
-};
+// form submit
+function submitForm() {
+  router.post(route('submissions.store'), { urls: urls.value })
+}
 
-// Debounced typing event
-const sendTypingEvent = debounce(() => {
-    if (selectedUser.value && currentUser.value) {
-        axios.post("/typing", {
-            sender_id: currentUser.value.id,
-            receiver_id: selectedUser.value.id,
-            sender_name: currentUser.value.name,
-        });
-    }
-}, 500);
-
-// When typing in input
-const handleTyping = () => {
-    isTyping.value = true;
-    sendTypingEvent();
-};
-
-const selectUser = async (user) => {
-    selectedUser.value = user;
-    const res = await axios.get(`/messages/${user.id}`);
-    messages.value = res.data;
-    scrollToBottom();
-};
-
-const sendMessage = async () => {
-    if (!newMessage.value.trim() || !selectedUser.value) return;
-
-    const res = await axios.post("/messages", {
-        receiver_id: selectedUser.value.id,
-        message: newMessage.value,
-    });
-
-    messages.value.push(res.data);
-    newMessage.value = "";
-    scrollToBottom();
-};
-
-let echoChannel = null;
-
-onMounted(async () => {
-    const auth = await axios.get("/user");
-    currentUser.value = auth.data;
-
-    echoChannel = window.Echo.private(`chat.${currentUser.value.id}`).listen(
-        "MessageSent",
-        (e) => {
-            if (
-                selectedUser.value &&
-                Number(e.message.sender_id) === Number(selectedUser.value.id)
-            ) {
-                messages.value.push(e.message);
-                scrollToBottom();
-            }
-        }
-    );
-
-    echoChannel = window.Echo.private(`chat.${currentUser.value.id}`).listen(
-        ".user.typing",
-        (e) => {
-            if (
-                selectedUser.value &&
-                Number(e.senderId) === Number(selectedUser.value.id)
-            ) {
-                typingUser.value = e.senderName;
-
-                // Hide typing indicator after 3 seconds
-                setTimeout(() => {
-                    typingUser.value = null;
-                }, 3000);
-            }
-        }
-    );
-
-    scrollToBottom();
-});
-
-onUnmounted(() => {
-    if (echoChannel && currentUser.value) {
-        window.Echo.leave(`chat.${currentUser.value.id}`);
-    }
-});
+// filter change
+function filterByStatus(status) {
+  router.get(route('dashboard'), { status })    
+}
 </script>
 
 <template>
-    <Head title="Chat" />
-    <AuthenticatedLayout>
-        <div class="py-12 h-[calc(100vh-96px)]">
-            <div class="h-full mx-auto max-w-7xl sm:px-6 lg:px-8">
-                <div class="h-full bg-white shadow-sm sm:rounded-lg">
-                    <div class="flex h-full p-6 text-gray-900">
-                        <!-- Left: Users -->
+  <div class="p-6">
+    <h2 class="text-xl font-bold mb-4">Submit Image URLs</h2>
 
-                        <div class="flex w-full h-full text-gray-500">
-                                Select a user to start chatting
-                        </div>
-                    </div>
-                </div>
-            </div>
+    <form @submit.prevent="submitForm" class="space-y-3">
+      <textarea v-model="urls" rows="6" class="w-full border rounded p-2" placeholder="One URL per line"></textarea>
+       <!-- Error message show -->
+        <div v-if="errors.urls" class="text-red-600 text-sm mt-2">
+        {{ errors.urls }}
         </div>
-    </AuthenticatedLayout>
+      <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded">Generate Thumbnails</button>
+    </form>
+
+    <hr class="my-6" />
+
+    <h2 class="text-xl font-bold mb-4">Your Images</h2>
+
+    <div class="space-x-3 mb-4">
+      <button @click="filterByStatus('')" class="underline">All</button>
+      <button @click="filterByStatus('processed')" class="underline">Processed</button>
+      <button @click="filterByStatus('pending')" class="underline">Pending</button>
+      <button @click="filterByStatus('failed')" class="underline">Failed</button>
+    </div>
+
+    <table class="w-full border">
+      <thead>
+        <tr class="bg-gray-200 text-left">
+          <th class="p-2">Image URL</th>
+          <th class="p-2">Status</th>
+          <th class="p-2">Timestamp</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="image in images.data" :key="image.id">
+          <td class="p-2">
+            <img :src="image.url" :alt="`Image ${image.id}`" class="h-20 w-20 object-cover rounded" />
+          </td>
+          <td class="p-2 capitalize">{{ image.status }}</td>
+          <td class="p-2">{{ image.created_at_human }}</td>
+        </tr>
+        <tr v-if="images.data.length === 0">
+          <td colspan="3" class="p-2 text-center">No images submitted yet.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="mt-4 flex space-x-2">
+      <button
+        v-for="link in images.links"
+        :key="link.label"
+        :disabled="!link.url"
+        v-html="link.label"
+        @click="router.get(link.url)"
+        class="px-3 py-1 border rounded"
+        :class="{ 'bg-blue-500 text-white': link.active }"
+      />
+    </div>
+  </div>
 </template>
